@@ -76,6 +76,20 @@ pub native bool;
 
 pub native str;
 pub native fun str.concat(self: str, str: str) -> str;
+pub fun str.eq(self: str, other: str) -> bool {
+  if (self.len != other.len) {
+    return false;
+  }
+  val len = self.len;
+  val i = 0;
+  while (i < len) {
+    if (self[i] != other[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  return true;
+}
 
 pub fun print(str: str) {
   write(str);
@@ -91,4 +105,3 @@ pub fun println(str: str) {
 pub native fun write(str: str);
 pub native fun flush();
 pub native fun input() -> str;
-
