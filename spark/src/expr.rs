@@ -44,7 +44,7 @@ pub enum ExprKind<'t> {
     Block(Vec<Stmt<'t>>),
     Field(Box<Expr<'t>>, usize),
     Len(Box<Expr<'t>>),
-    Index(Box<Expr<'t>>, Box<Expr<'t>>),
+    Index(Box<Expr<'t>>, Box<Expr<'t>>, bool),
     Binary(Box<Expr<'t>>, BinaryOperation, Box<Expr<'t>>),
     BinaryAssign(Box<Expr<'t>>, BinaryOperation, Box<Expr<'t>>),
     Unary(UnaryOperation, Box<Expr<'t>>),
@@ -59,7 +59,7 @@ pub enum ExprKind<'t> {
 
 impl ExprKind<'_> {
     pub fn is_place(&self) -> bool {
-        matches!(self, Self::Error | Self::Local(_) | Self::Field(..) | Self::Index(_, _))
+        matches!(self, Self::Error | Self::Local(_) | Self::Field(..) | Self::Index(_, _, true))
     }
 }
 

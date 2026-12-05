@@ -744,13 +744,13 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                 let expr_span = expr.span();
                 let base = self.lower_expr(*expr, scope);
 
-                let inner = match *base.ty {
-                    LanternType::Array(inner) => inner,
-                    LanternType::Error => self.tcx.error(),
-                    _ if base.ty.is_native(&STR_NATIVE) => self.tcx.native(&BYTE_NATIVE),
+                let (inner, mutable) = match *base.ty {
+                    LanternType::Array(inner) => (inner, true),
+                    LanternType::Error => (self.tcx.error(), true),
+                    _ if base.ty.is_native(&STR_NATIVE) => (self.tcx.native(&BYTE_NATIVE), false),
                     _ => {
                         self.emit(CannotIndex { ty: base.ty, span: expr_span });
-                        self.tcx.error()
+                        (self.tcx.error(), true)
                     }
                 };
 
@@ -764,7 +764,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                     });
                 }
 
-                Expr::new(ExprKind::Index(Box::new(base), Box::new(index)), inner, closed_bracket.span())
+                Expr::new(ExprKind::Index(Box::new(base), Box::new(index), mutable), inner, closed_bracket.span())
             }
             PExpr::Lambda(ExprLambda { params_begin, params, ret, block, .. }) => {
                 let ret = ret

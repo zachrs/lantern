@@ -212,7 +212,7 @@ impl FlameGen {
                     [READ size_of::<i64>()]
                 }
             }
-            ExprKind::Index(array, index) => {
+            ExprKind::Index(array, index, _) => {
                 self.compile_expr(array);
                 self.compile_expr(index);
                 inst!(with self => expr.span; INDEX)
@@ -301,7 +301,7 @@ impl FlameGen {
                 inst!(with self => base.span; PUSHU (HeapObject::field_offset() + *offset));
                 Place::Field(place.ty)
             }
-            ExprKind::Index(array, index) => {
+            ExprKind::Index(array, index, true) => {
                 self.compile_expr(array);
                 self.compile_expr(index);
                 Place::Index
