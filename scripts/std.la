@@ -73,6 +73,22 @@ pub fun (?float).or_throw(self: ?float, message: str) -> float {
 }
 
 pub native bool;
+pub fun bool.to_str(self: bool) -> str {
+  if (self) {
+    return "true";
+  } else {
+    return "false";
+  }
+}
+pub fun bool.from_str(str: str) -> ?bool {
+  if (str.eq("true")) {
+    return true;
+  } else if (str.eq("false")) {
+    return false;
+  } else {
+    return none;
+  }
+}
 
 pub native str;
 pub native fun str.concat(self: str, str: str) -> str;
