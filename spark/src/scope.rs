@@ -406,21 +406,6 @@ impl<'t> PassBehavior<'t> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoopScope {
-    pub head: usize,
-    pub breaks: Vec<usize>,
-}
-
-impl LoopScope {
-    pub fn new(head: usize) -> Self {
-        Self {
-            head,
-            breaks: Vec::new(),
-        }
-    }
-}
-
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Globals<'t> {
     pub types: Vec<&'t OnceCell<LanternStructData<'t>>>,
