@@ -1152,7 +1152,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                         }
                         (*vis, ident.0, ty)
                     })
-                .collect();
+                    .collect();
 
                 let item = scope.item(ident.0).expect("types were resolved");
                 let LanternType::Struct(ref r#struct) = *item else { panic!("resolved type not a struct") };
