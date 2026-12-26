@@ -196,7 +196,7 @@ impl VM {
             while heap.used_space() >= 0.7 {
                 heap.grow(stack);
             }
-            heap.alloc_obj(type_info).unwrap()
+            Self::alloc_obj(heap, stack, type_info)
         })
     }
 
@@ -206,7 +206,7 @@ impl VM {
             while heap.used_space() >= 0.7 {
                 heap.grow(stack);
             }
-            heap.alloc_array(len, type_info).unwrap()
+            Self::alloc_array(heap, stack, len, type_info)
         })
     }
 
