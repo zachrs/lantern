@@ -83,6 +83,10 @@ impl Slot {
         Self(SlotData { ptr }, SlotType::Ref)
     }
 
+    pub fn new_null() -> Self {
+        Self(SlotData { ptr: ptr::null_mut() }, SlotType::Ref)
+    }
+
     pub fn write_ref(&mut self, ptr: *mut u8) {
         self.0 = SlotData { ptr };
         self.1 = SlotType::Ref;

@@ -36,15 +36,15 @@ native_funs![for vm, program,
             let bytes = std::slice::from_raw_parts(bytes.element_ptr(), bytes.len());
             stdout.write_all(bytes).map_err(|err| vm.throw(program, err));
         }
-        Ok(Slot::new_usize(0))
+        Ok(Slot::new_null())
     }
     Flush() {
         std::io::stdout().flush().map_err(|err| vm.throw(program, err));
-        Ok(Slot::new_usize(0))
+        Ok(Slot::new_null())
     }
     Gc() {
         vm.heap.gc(&mut vm.stack);
-        Ok(Slot::new_usize(0))
+        Ok(Slot::new_null())
     }
     FloatToStr(float) {
         let float = unsafe { float.read_float() };
