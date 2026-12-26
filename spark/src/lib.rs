@@ -882,6 +882,13 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                         if !lhs.kind.is_place() {
                             self.emit(BadAssignment(lhs_span));
                         }
+                        if !rhs.ty.is_applicable(lhs.ty) {
+                            self.emit(TypeMismatch {
+                                expected: lhs.ty,
+                                got: rhs.ty,
+                                span: rhs_span,
+                            });
+                        }
                         match (&*lhs.ty, &*rhs.ty) {
                             (LanternType::Native(lhs_primitive), LanternType::Native(_))
                                 if let Some(op) = lhs_primitive.ops.get_bin_op(op) =>
