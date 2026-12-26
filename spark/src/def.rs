@@ -1,9 +1,7 @@
-use std::{cell::OnceCell, hash::{Hash, Hasher}};
-
 use diagnostic::{FileId, symbol::Symbol};
-use parse::{Visibility, expr::{BinaryOperator, UnaryOperator}};
+use parse::{Visibility};
 
-use crate::{expr::{BinaryOperation, UnaryOperation}, ty::{LanternType, TypeContext, TypeId}};
+use crate::{native::NativeType, ty::{LanternType, TypeContext, TypeId}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LanternVariable<'t> {
@@ -19,6 +17,8 @@ impl<'t> LanternVariable<'t> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanternFunction<'t> {
+    pub source: FileId,
+    pub vis: Visibility,
     pub index: usize,
     pub args: Vec<(Symbol, TypeId<'t>)>,
     pub ret: TypeId<'t>,
@@ -26,8 +26,10 @@ pub struct LanternFunction<'t> {
 }
 
 impl<'t> LanternFunction<'t> {
-    pub fn new(index: usize, args: Vec<(Symbol, TypeId<'t>)>, ret: TypeId<'t>, tcx: &TypeContext<'t>) -> Self {
+    pub fn new(source: FileId, vis: Visibility, index: usize, args: Vec<(Symbol, TypeId<'t>)>, ret: TypeId<'t>, tcx: &TypeContext<'t>) -> Self {
         Self {
+            vis,
+            source,
             ty: tcx.intern(Self::to_assoc_type(&args, ret)),
             index,
             args,
@@ -44,53 +46,20 @@ impl<'t> LanternFunction<'t> {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LanternStruct<'t> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeDef<'t> {
     pub source: FileId,
-    pub name: Symbol,
-    pub id: usize,
-    pub data: OnceCell<LanternStructData<'t>>,
+    pub vis: Visibility,
+    pub ty: TypeId<'t>,
 }
 
-impl PartialEq for LanternStruct<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for LanternStruct<'_> { }
-
-impl Hash for LanternStruct<'_> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_usize(self.id);
-    }
-}
-
-impl<'t> LanternStruct<'t> {
-    pub fn new(source: FileId, name: Symbol, index: usize) -> Self {
+impl<'t> TypeDef<'t> {
+    pub fn new(source: FileId, vis: Visibility, ty: TypeId<'t>) -> Self {
         Self {
             source,
-            name,
-            id: index,
-            data: OnceCell::new(),
+            vis,
+            ty,
         }
-    }
-
-    pub fn init(&self, fields: Box<[(Visibility, Symbol, TypeId<'t>)]>) {
-        if self.data.set(LanternStructData::new(fields)).is_err() {
-            panic!("double-init on lantern struct")
-        }
-    }
-
-    pub fn data(&self) -> &LanternStructData<'t> {
-        match self.data.get() {
-            Some(data) => data,
-            None => panic!("struct data not initialized"),
-        }
-    }
-
-    pub fn find_field(&self, name: Symbol) -> Option<LanternStructField<'t>> {
-        self.data().find_field(name)
     }
 }
 
@@ -145,98 +114,21 @@ pub struct LanternStructField<'t> {
     pub ty: TypeId<'t>,
 }
 
-#[derive(Debug, Clone)]
-pub struct LanternNative {
-    pub name: &'static str,
-    pub id: usize,
-    pub repr: NativeRepr,
-    pub ops: PrimitiveOps,
-}
-
-impl Hash for LanternNative {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_usize(self.id);
-    }
-}
-
-impl PartialEq for LanternNative {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for LanternNative { }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeRepr {
-    Value {
-        size: usize,
-        align: usize,
-    },
-    Ref,
+pub struct LanternNative {
+    pub source: FileId,
+    pub vis: Visibility,
+    pub name: Symbol,
+    pub ty: NativeType,
 }
 
-#[derive(Default, Debug, Clone, PartialEq)]
-pub struct PrimitiveOps {
-    pub negate_op: Option<UnaryOperation>,
-    pub not_op: Option<UnaryOperation>,
-    pub add_op: Option<BinaryOperation>,
-    pub sub_op: Option<BinaryOperation>,
-    pub mult_op: Option<BinaryOperation>,
-    pub div_op: Option<BinaryOperation>,
-    pub mod_op: Option<BinaryOperation>,
-    pub lt_op: Option<BinaryOperation>,
-    pub le_op: Option<BinaryOperation>,
-    pub ge_op: Option<BinaryOperation>,
-    pub gt_op: Option<BinaryOperation>,
-    pub eq_op: Option<BinaryOperation>,
-    pub neq_op: Option<BinaryOperation>,
-}
-
-impl PrimitiveOps {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub const fn none() -> Self {
+impl LanternNative {
+    pub fn new(source: FileId, vis: Visibility, name: Symbol, ty: NativeType) -> Self {
         Self {
-            negate_op: None,
-            not_op: None,
-            add_op: None,
-            sub_op: None,
-            mult_op: None,
-            div_op: None,
-            mod_op: None,
-            lt_op: None,
-            le_op: None,
-            ge_op: None,
-            gt_op: None,
-            eq_op: None,
-            neq_op: None,
-        }
-    }
-
-    pub fn get_bin_op(&self, op: BinaryOperator) -> Option<BinaryOperation> {
-        match op {
-            BinaryOperator::Add(_) | BinaryOperator::AddAssign(_) => self.add_op,
-            BinaryOperator::Sub(_) | BinaryOperator::SubAssign(_) => self.sub_op,
-            BinaryOperator::Mult(_) | BinaryOperator::MultAssign(_) => self.mult_op,
-            BinaryOperator::Div(_) | BinaryOperator::DivAssign(_) => self.div_op,
-            BinaryOperator::Mod(_) | BinaryOperator::ModAssign(_) => self.mod_op,
-            BinaryOperator::Lt(_) => self.lt_op,
-            BinaryOperator::Le(_) => self.le_op,
-            BinaryOperator::Gt(_) => self.gt_op,
-            BinaryOperator::Ge(_) => self.ge_op,
-            BinaryOperator::Eq(_) => self.eq_op,
-            BinaryOperator::Neq(_) => self.neq_op,
-            _ => None,
-        }
-    }
-
-    pub fn get_un_op(&self, op: UnaryOperator) -> Option<UnaryOperation> {
-        match op {
-            UnaryOperator::Not(_) => self.not_op,
-            UnaryOperator::Negate(_) => self.negate_op,
+            source,
+            vis,
+            name,
+            ty,
         }
     }
 }

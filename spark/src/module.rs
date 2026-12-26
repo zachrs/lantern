@@ -3,7 +3,7 @@ use std::{collections::HashMap, mem};
 use diagnostic::{FileId, Span, symbol::Symbol};
 use parse::{ImportItem, ItemFun, LanternFile};
 
-use crate::{def::LanternFunction, scope::Scope, ty::{TypeContext, TypeId}};
+use crate::{def::{LanternFunction, TypeDef}, scope::Scope, ty::{TypeContext, TypeId}};
 
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct ModuleRegistry<'t> {
@@ -136,7 +136,7 @@ pub struct ModuleExports<'t> {
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct TypeExports<'t> {
-    pub types: HashMap<Symbol, TypeId<'t>>,
+    pub types: HashMap<Symbol, TypeDef<'t>>,
 }
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]

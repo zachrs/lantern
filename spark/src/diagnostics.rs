@@ -215,15 +215,6 @@ impl DiagnosticError for LocalAlreadyDeclared {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrimitiveAlreadyDeclared(pub Ident);
-
-impl DiagnosticError for PrimitiveAlreadyDeclared {
-    fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
-        error!(self.0.span() => "primitive `{}` already declared", self.0.display(symbol_table))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeAlreadyDeclared(pub FunName);
 
 impl DiagnosticError for NativeAlreadyDeclared {
@@ -287,11 +278,11 @@ impl DiagnosticError for UnknownStdType {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StructAlreadyDeclared(pub Symbol, pub Span);
+pub struct ItemAlreadyDeclared(pub Symbol, pub Span);
 
-impl DiagnosticError for StructAlreadyDeclared {
+impl DiagnosticError for ItemAlreadyDeclared {
     fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
-        error!(self.1 => "struct `{}` already declared", self.0.display(symbol_table))
+        error!(self.1 => "item `{}` already declared", self.0.display(symbol_table))
     }
 }
 
@@ -314,11 +305,11 @@ impl DiagnosticError for ItemNotFound {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnknownPrimitive(pub Ident);
+pub struct UnknownNativeType(pub Ident);
 
-impl DiagnosticError for UnknownPrimitive {
+impl DiagnosticError for UnknownNativeType {
     fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
-        error!(self.0.span() => "unknown primitive `{}`", self.0.display(symbol_table))
+        error!(self.0.span() => "unknown native `{}`", self.0.display(symbol_table))
     }
 }
 
@@ -444,11 +435,29 @@ impl DiagnosticError for SelfImport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivateField(pub Ident);
+pub struct PrivateItem(pub Ident);
 
-impl DiagnosticError for PrivateField {
+impl DiagnosticError for PrivateItem {
     fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
-        error!(self.0.span() => "field `{}` is private", self.0.display(symbol_table))
+        error!(self.0.span() => "item `{}` is private", self.0.display(symbol_table))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateFun(pub Ident);
+
+impl DiagnosticError for PrivateFun {
+    fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
+        error!(self.0.span() => "function `{}` is private", self.0.display(symbol_table))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateField<'t>(pub Ident, pub TypeId<'t>);
+
+impl DiagnosticError for PrivateField<'_> {
+    fn into_diagnostic(self, symbol_table: &SymbolTable) -> Diagnostic {
+        error!(self.0.span() => "field `{}` is private in {}", self.0.display(symbol_table), self.1.display(symbol_table))
     }
 }
 

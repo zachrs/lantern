@@ -1,4 +1,8 @@
-use crate::{def::{LanternNative, NativeRepr, PrimitiveOps}, expr::{BinaryOperation, UnaryOperation}, ty::{LanternType, TypeId}};
+use std::hash::{Hash, Hasher};
+
+use parse::expr::{BinaryOperator, UnaryOperator};
+
+use crate::{expr::{BinaryOperation, UnaryOperation}, ty::{LanternType, TypeId}};
 
 macro_rules! define_native_funs {
     (for $tcx:pat, $(#[$meta:meta])* $vis:vis enum $ident:ident {
@@ -81,7 +85,103 @@ pub enum FromDefError {
     MismatchedRet,
 }
 
-pub static BYTE_NATIVE: LanternNative = LanternNative {
+#[derive(Debug, Clone, Copy)]
+pub struct NativeType {
+    pub id: usize,
+    pub name: &'static str,
+    pub repr: NativeRepr,
+    pub ops: PrimitiveOps,
+}
+
+impl Hash for NativeType {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_usize(self.id);
+    }
+}
+
+impl PartialEq for NativeType {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for NativeType { }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeRepr {
+    Value {
+        size: usize,
+        align: usize,
+    },
+    Ref,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrimitiveOps {
+    pub negate_op: Option<UnaryOperation>,
+    pub not_op: Option<UnaryOperation>,
+    pub add_op: Option<BinaryOperation>,
+    pub sub_op: Option<BinaryOperation>,
+    pub mult_op: Option<BinaryOperation>,
+    pub div_op: Option<BinaryOperation>,
+    pub mod_op: Option<BinaryOperation>,
+    pub lt_op: Option<BinaryOperation>,
+    pub le_op: Option<BinaryOperation>,
+    pub ge_op: Option<BinaryOperation>,
+    pub gt_op: Option<BinaryOperation>,
+    pub eq_op: Option<BinaryOperation>,
+    pub neq_op: Option<BinaryOperation>,
+}
+
+impl PrimitiveOps {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub const fn none() -> Self {
+        Self {
+            negate_op: None,
+            not_op: None,
+            add_op: None,
+            sub_op: None,
+            mult_op: None,
+            div_op: None,
+            mod_op: None,
+            lt_op: None,
+            le_op: None,
+            ge_op: None,
+            gt_op: None,
+            eq_op: None,
+            neq_op: None,
+        }
+    }
+
+    pub fn get_bin_op(&self, op: BinaryOperator) -> Option<BinaryOperation> {
+        match op {
+            BinaryOperator::Add(_) | BinaryOperator::AddAssign(_) => self.add_op,
+            BinaryOperator::Sub(_) | BinaryOperator::SubAssign(_) => self.sub_op,
+            BinaryOperator::Mult(_) | BinaryOperator::MultAssign(_) => self.mult_op,
+            BinaryOperator::Div(_) | BinaryOperator::DivAssign(_) => self.div_op,
+            BinaryOperator::Mod(_) | BinaryOperator::ModAssign(_) => self.mod_op,
+            BinaryOperator::Lt(_) => self.lt_op,
+            BinaryOperator::Le(_) => self.le_op,
+            BinaryOperator::Gt(_) => self.gt_op,
+            BinaryOperator::Ge(_) => self.ge_op,
+            BinaryOperator::Eq(_) => self.eq_op,
+            BinaryOperator::Neq(_) => self.neq_op,
+            _ => None,
+        }
+    }
+
+    pub fn get_un_op(&self, op: UnaryOperator) -> Option<UnaryOperation> {
+        match op {
+            UnaryOperator::Not(_) => self.not_op,
+            UnaryOperator::Negate(_) => self.negate_op,
+        }
+    }
+}
+
+pub static BYTE_NATIVE: NativeType = NativeType {
     name: "byte",
     id: 0,
     repr: NativeRepr::Value { size: 1, align: 1 },
@@ -101,7 +201,7 @@ pub static BYTE_NATIVE: LanternNative = LanternNative {
         neq_op: Some(BinaryOperation::ICompareNeq),
     },
 };
-pub static INT_NATIVE: LanternNative = LanternNative {
+pub static INT_NATIVE: NativeType = NativeType {
     name: "int",
     id: 1,
     repr: NativeRepr::Value { size: 8, align: 8 },
@@ -121,7 +221,7 @@ pub static INT_NATIVE: LanternNative = LanternNative {
         neq_op: Some(BinaryOperation::ICompareNeq),
     },
 };
-pub static FLOAT_NATIVE: LanternNative = LanternNative {
+pub static FLOAT_NATIVE: NativeType = NativeType {
     name: "float",
     id: 2,
     repr: NativeRepr::Value { size: 8, align: 8 },
@@ -141,7 +241,7 @@ pub static FLOAT_NATIVE: LanternNative = LanternNative {
         neq_op: Some(BinaryOperation::FCompareNeq),
     },
 };
-pub static BOOL_NATIVE: LanternNative = LanternNative {
+pub static BOOL_NATIVE: NativeType = NativeType {
     name: "bool",
     id: 3,
     repr: NativeRepr::Value { size: 1, align: 1 },
@@ -152,14 +252,14 @@ pub static BOOL_NATIVE: LanternNative = LanternNative {
         ..PrimitiveOps::none()
     },
 };
-pub static STR_NATIVE: LanternNative = LanternNative {
+pub static STR_NATIVE: NativeType = NativeType {
     name: "str",
     id: 4,
     repr: NativeRepr::Ref,
     ops: PrimitiveOps::none(),
 };
 
-pub fn get_native(name: &str) -> Option<&'static LanternNative> {
+pub fn get_native(name: &str) -> Option<&'static NativeType> {
     match name {
         "byte" => Some(&BYTE_NATIVE),
         "int" => Some(&INT_NATIVE),

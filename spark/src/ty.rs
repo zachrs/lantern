@@ -1,10 +1,10 @@
-use std::{cell::RefCell, collections::HashSet, hash::{Hash, Hasher}, ops::Deref, ptr};
+use std::{cell::{OnceCell, RefCell}, collections::HashSet, hash::{Hash, Hasher}, ops::Deref, ptr};
 
 use arena::Arena;
-use diagnostic::{Diagnostic, error, symbol::{SymbolDisplay, SymbolTable}};
-use parse::{FunType, Type};
+use diagnostic::{Diagnostic, error, symbol::{Symbol, SymbolDisplay, SymbolTable}};
+use parse::{FunType, Type, Visibility};
 
-use crate::{def::{LanternNative, LanternStruct, NativeRepr}, scope::Scope};
+use crate::{def::{LanternStructData, LanternStructField}, native::{NativeRepr, NativeType}, scope::Scope};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TypeId<'t>(&'t LanternType<'t>);
@@ -62,8 +62,8 @@ impl<'t> Deref for TypeId<'t> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LanternType<'t> {
-    Struct(LanternStruct<'t>),
-    Native(&'static LanternNative),
+    Struct(StructType<'t>),
+    Native(&'static NativeType),
     Array(TypeId<'t>),
     Function {
         args: Vec<TypeId<'t>>,
@@ -77,8 +77,8 @@ pub enum LanternType<'t> {
 impl SymbolDisplay for LanternType<'_> {
     fn display(&self, symbol_table: &SymbolTable) -> String {
         match self {
-            Self::Struct(LanternStruct { name, .. }) => name.display(symbol_table),
-            Self::Native(LanternNative { name, .. }) => (*name).to_string(),
+            Self::Struct(StructType { name, .. }) => name.display(symbol_table),
+            Self::Native(NativeType { name, .. }) => name.to_string(),
             Self::Array(id) => format!("[{}]", id.display(symbol_table)),
             Self::Function { args, ret, .. } => {
                 format!("fun({}) -> {}", args.iter().map(|ty| ty.display(symbol_table)).collect::<Vec<_>>().join(", "), ret.display(symbol_table))
@@ -126,12 +126,12 @@ impl<'t> LanternType<'t> {
     }
 
     pub fn is_primitive(&self) -> bool {
-        matches!(self, Self::Native(LanternNative { repr: NativeRepr::Value { .. }, ..}) | Self::Function { .. })
+        matches!(self, Self::Native(NativeType { repr: NativeRepr::Value { .. }, .. }) | Self::Function { .. })
     }
 
     pub fn is_ref(&self) -> bool {
         match self {
-            Self::Struct(_) | Self::Array(..) | Self::Native(LanternNative { repr: NativeRepr::Ref, .. }) => true,
+            Self::Struct(_) | Self::Array(..) | Self::Native(NativeType { repr: NativeRepr::Ref, .. }) => true,
             Self::Optional(inner) => inner.is_ref(),
             _ => false,
         }
@@ -141,8 +141,8 @@ impl<'t> LanternType<'t> {
         matches!(self, Self::Optional(inner) if !inner.is_ref())
     }
 
-    pub fn is_native(&self, primitive: &'static LanternNative) -> bool {
-        *self == Self::Error || *self == Self::Native(primitive)
+    pub fn is_native(&self, native: &'static NativeType) -> bool {
+        *self == Self::Error || *self == LanternType::Native(native)
     }
 
     pub fn is_array(&self, inner: TypeId<'t>) -> bool {
@@ -152,7 +152,7 @@ impl<'t> LanternType<'t> {
     pub fn size(&self) -> usize {
         match self {
             Self::Struct(_) => 8,
-            Self::Native(LanternNative { repr: NativeRepr::Value { size, .. }, .. }) => *size,
+            Self::Native(NativeType { repr: NativeRepr::Value { size, .. }, .. }) => *size,
             Self::Native(_) => 8,
             Self::Array(..) => 8,
             Self::Function { .. } => 8,
@@ -166,7 +166,7 @@ impl<'t> LanternType<'t> {
     pub fn alignment(&self) -> usize {
         match self {
             Self::Struct(_) => 8,
-            Self::Native(LanternNative { repr: NativeRepr::Value { align, .. }, .. }) => *align,
+            Self::Native(NativeType { repr: NativeRepr::Value { align, .. }, .. }) => *align,
             Self::Native(_) => 8,
             Self::Array(..) => 8,
             Self::Function { .. } => 8,
@@ -175,6 +175,54 @@ impl<'t> LanternType<'t> {
             Self::None => 8,
             Self::Error => 8,
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StructType<'t> {
+    pub id: usize,
+    pub name: Symbol,
+    pub data: OnceCell<LanternStructData<'t>>,
+}
+
+impl Hash for StructType<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_usize(self.id);
+    }
+}
+
+impl PartialEq for StructType<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for StructType<'_> { }
+
+impl<'t> StructType<'t> {
+    pub fn new(id: usize, name: Symbol) -> Self {
+        Self {
+            id,
+            name,
+            data: OnceCell::new(),
+        }
+    }
+
+    pub fn init(&self, fields: Box<[(Visibility, Symbol, TypeId<'t>)]>) {
+        if self.data.set(LanternStructData::new(fields)).is_err() {
+            panic!("double-init on lantern struct")
+        }
+    }
+
+    pub fn data(&self) -> &LanternStructData<'t> {
+        match self.data.get() {
+            Some(data) => data,
+            None => panic!("struct data not initialized"),
+        }
+    }
+
+    pub fn find_field(&self, name: Symbol) -> Option<LanternStructField<'t>> {
+        self.data().find_field(name)
     }
 }
 
@@ -202,7 +250,7 @@ impl<'t> TypeContext<'t> {
         self.intern(LanternType::None)
     }
 
-    pub fn native(&self, native: &'static LanternNative) -> TypeId<'t> {
+    pub fn native(&self, native: &'static NativeType) -> TypeId<'t> {
         self.intern(LanternType::Native(native))
     }
 
@@ -219,7 +267,7 @@ impl<'t> TypeContext<'t> {
         let mut ids = [0; BuiltinType::SIZE];
         for (i, ty) in builtins.iter().enumerate() {
             let id = match *ty.expect("builtin has been interned") {
-                LanternType::Struct(LanternStruct { id, .. }) => id + offset,
+                LanternType::Struct(StructType { id, .. }) => id + offset,
                 _ => panic!("expected builtin to be a struct"),
             };
             ids[i] = id;

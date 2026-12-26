@@ -2,9 +2,9 @@ use std::{collections::{HashMap, HashSet}, mem, path::PathBuf};
 
 use arena::Arena;
 use diagnostic::{DiagnosticError, DiagnosticSink, FileId, SourceMap, Span, error, symbol::{SymbolDisplay, SymbolTable}};
-use parse::{FunArg, FunName, FunSig, ImportItem, Item, ItemFun, ItemNativeFun, ItemNativeType, ItemStruct, LanternFile, MatchPattern, MatchStmt, PassStmt, ReturnStmt, Stmt as PStmt, StructField, UsingItems, ValDeclaration, WhileStmt, expr::{BinaryOperator, Expr as PExpr, ExprArray, ExprBinary, ExprField, ExprFunCall, ExprIndex, ExprLambda, ExprMethodCall, ExprParen, ExprStruct, ExprUnary}, lex::{self, TokenKind}};
+use parse::{FunArg, FunName, FunSig, ImportItem, Item, ItemFun, ItemNativeFun, ItemNativeType, ItemStruct, LanternFile, MatchPattern, MatchStmt, PassStmt, ReturnStmt, Stmt as PStmt, StructField, UsingItems, ValDeclaration, Visibility, WhileStmt, expr::{BinaryOperator, Expr as PExpr, ExprArray, ExprBinary, ExprField, ExprFunCall, ExprIndex, ExprLambda, ExprMethodCall, ExprParen, ExprStruct, ExprUnary}, lex::{self, TokenKind}};
 
-use crate::{def::{LanternFunction, LanternStruct, LanternStructField}, diagnostics::*, expr::{Expr, ExprKind, Literal, LogicalOperation}, module::{FunctionExports, Module, ModuleDependency, ModuleImport, ModuleRegistry, PendingBody, TypeExports}, native::{BOOL_NATIVE, BYTE_NATIVE, FLOAT_NATIVE, FromDefError, INT_NATIVE, NativeFun, STR_NATIVE}, scope::{Globals, PassBehavior, Scope, ScopeBehavior, ScopeKind}, stmt::{IfBranch, IfStmt, Stmt}, ty::{LanternType, TypeContext, TypeId}};
+use crate::{def::{LanternFunction, LanternStructField, TypeDef}, diagnostics::*, expr::{Expr, ExprKind, Literal, LogicalOperation}, module::{FunctionExports, Module, ModuleDependency, ModuleImport, ModuleRegistry, PendingBody, TypeExports}, native::{BOOL_NATIVE, BYTE_NATIVE, FLOAT_NATIVE, FromDefError, INT_NATIVE, NativeFun, STR_NATIVE}, scope::{Globals, PassBehavior, Scope, ScopeBehavior, ScopeKind}, stmt::{IfBranch, IfStmt, Stmt}, ty::{LanternType, StructType, TypeContext, TypeId}};
 
 pub mod ty;
 pub mod scope;
@@ -44,6 +44,7 @@ pub struct Lighter<'a, 's, 't> {
     source_map: &'a mut SourceMap,
     tcx: TypeContext<'t>,
     modules: ModuleRegistry<'t>,
+    item_sources: Vec<FileId>,
 }
 
 impl<'a, 's, 't> Lighter<'a, 's, 't> {
@@ -55,6 +56,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
             source_map,
             tcx: TypeContext::new(arena),
             modules: ModuleRegistry::new(),
+            item_sources: Vec::new(),
         }
     }
 
@@ -212,16 +214,25 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
         let Some(module) = self.modules.get(dep.file) else { return; };
         match dep.import {
             ModuleImport::Glob(span) => {
-                for duplicate in scope.import_all_types(&module.exports.types) {
-                    self.emit(StructAlreadyDeclared(duplicate, span));
+                for (symbol, def) in &module.exports.types.types {
+                    if !self.can_import(def.vis, scope.source, def.source) {
+                        // private item
+                        continue;
+                    }
+                    if scope.insert_item(*symbol, def.ty).is_none() {
+                        self.sink.emit(ItemAlreadyDeclared(*symbol, span).into_diagnostic(self.symbol_table));
+                    }
                 }
             }
             ModuleImport::Items(ref mut items, _) => {
                 let type_exports = &module.exports.types.types;
                 for (import, found_type) in items {
-                    if let ImportItem::Ident(ident, _) = import && let Some(item) = type_exports.get(&ident.0).copied() {
-                        if scope.insert_item(ident.0, item).is_none() {
-                            self.sink.emit(StructAlreadyDeclared(ident.0, ident.span()).into_diagnostic(self.symbol_table));
+                    if let ImportItem::Ident(ident, _) = import && let Some(def) = type_exports.get(&ident.0).copied() {
+                        if !self.can_import(def.vis, scope.source, def.source) {
+                            self.sink.emit(PrivateItem(*ident).into_diagnostic(self.symbol_table));
+                        }
+                        if scope.insert_item(ident.0, def.ty).is_none() {
+                            self.sink.emit(ItemAlreadyDeclared(ident.0, ident.span()).into_diagnostic(self.symbol_table));
                         }
                         *found_type = true;
                     }
@@ -234,9 +245,26 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
         let Some(module) = self.modules.get(dep.file) else { return; };
         match dep.import {
             ModuleImport::Glob(span) => {
-                for duplicate in scope.import_all_funs(&module.exports.funs) {
-                    // TODO: DiagnosticError impl for this error
-                    error!(in self.sink; span => "function `{}` already declared", duplicate.display(self.symbol_table));
+                for (symbol, fun) in &module.exports.funs.funs {
+                    if !self.can_import(fun.vis, scope.source, fun.source) {
+                        // private item
+                        continue;
+                    }
+                    if scope.insert_function(*symbol, fun.clone()).is_none() {
+                        error!(in self.sink; span => "function `{}` already declared", symbol.display(self.symbol_table));
+                    }
+                }
+
+                for (ty, associated) in &module.exports.funs.associated {
+                    for (symbol, fun) in associated {
+                        if !self.can_import(fun.vis, scope.source, fun.source) {
+                            // private item
+                            continue;
+                        }
+                        if scope.insert_associated(*ty, *symbol, fun.clone()).is_none() {
+                            error!(in self.sink; span => "function `{}` already declared", symbol.display(self.symbol_table));
+                        }
+                    }
                 }
             }
             ModuleImport::Items(ref items, _) => {
@@ -254,6 +282,9 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                             #[allow(clippy::mutable_key_type)]
                             let associated = &module.exports.funs.associated;
                             if let Some(associated) = associated.get(&base).and_then(|funs| funs.get(&ident.0)) {
+                                if !self.can_import(associated.vis, scope.source, associated.source) {
+                                    self.sink.emit(PrivateFun(*ident).into_diagnostic(self.symbol_table));
+                                }
                                 if scope.insert_associated(base, ident.0, associated.clone()).is_none() {
                                     let fun_name = FunName { base: Some(ty.clone()), ident: *ident };
                                     self.sink.emit(FunAlreadyDeclared(fun_name).into_diagnostic(self.symbol_table));
@@ -264,6 +295,9 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                         }
                         ImportItem::Ident(ident, star) => {
                             if let Some(fun) = module.exports.funs.funs.get(&ident.0) {
+                                if !self.can_import(fun.vis, scope.source, fun.source) {
+                                    self.sink.emit(PrivateFun(*ident).into_diagnostic(self.symbol_table));
+                                }
                                 if scope.insert_function(ident.0, fun.clone()).is_none() {
                                     let fun_name = FunName { base: None, ident: *ident };
                                     self.sink.emit(FunAlreadyDeclared(fun_name).into_diagnostic(self.symbol_table));
@@ -279,6 +313,9 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                                 };
                                 let associated_funs = module.exports.funs.associated.get(&base);
                                 for (name, fun) in associated_funs.into_iter().flatten() {
+                                    if !self.can_import(fun.vis, scope.source, fun.source) {
+                                        continue;
+                                    }
                                     if scope.insert_associated(base, *name, fun.clone()).is_none() {
                                         // TODO: DiagnosticError impl for this error
                                         error!(in self.sink;
@@ -539,8 +576,8 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                 match *base.ty {
                     LanternType::Struct(ref r#struct) => {
                         if let Some(LanternStructField { vis, offset, ty, .. }) = r#struct.find_field(ident.0) {
-                            if !vis.is_public() && !self.source_map.is_parent(r#struct.source, scope.source) {
-                                self.emit(PrivateField(ident));
+                            if !self.can_import(vis, scope.source, self.item_sources[r#struct.id]) {
+                                self.emit(PrivateField(ident, base.ty));
                             }
                             return Expr::new(ExprKind::Field(Box::new(base), offset), ty, ident.span())
                         }
@@ -924,7 +961,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
         items.retain(|item| {
             match item {
                 Item::Struct(ItemStruct { vis, annotations, ident, .. }) => {
-                    let r#struct = LanternStruct::new(scope.source, ident.0, self.globals.types.len());
+                    let r#struct = StructType::new(self.globals.types.len(), ident.0);
 
                     for annotation in &annotations.annotations {
                         if self.symbol_table.resolve(annotation.ident.0) == "std" {
@@ -943,33 +980,30 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                     }
 
                     if scope.is_duplicate_item(ident.0) {
-                        self.emit(StructAlreadyDeclared(ident.0, ident.span()));
+                        self.emit(ItemAlreadyDeclared(ident.0, ident.span()));
                         return false;
                     }
 
                     let ty = self.tcx.intern(LanternType::Struct(r#struct));
                     scope.insert_item(ident.0, ty);
-                    if vis.is_public() {
-                        types.insert(ident.0, ty);
-                    }
+                    types.insert(ident.0, TypeDef::new(scope.source, *vis, ty));
 
                     let LanternType::Struct(r#struct) = ty.as_ty() else { unreachable!() };
                     self.globals.types.push(&r#struct.data);
+                    self.item_sources.push(scope.source);
                     true
                 }
                 Item::NativeType(ItemNativeType { vis, ident, .. }) => {
-                    if let Some(primitive) = native::get_native(self.symbol_table.resolve(ident.0)) {
-                        let ty = self.tcx.native(primitive);
+                    if let Some(native) = native::get_native(self.symbol_table.resolve(ident.0)) {
+                        let ty = self.tcx.native(native);
                         if scope.insert_item(ident.0, ty).is_none() {
-                            self.emit(PrimitiveAlreadyDeclared(*ident));
+                            self.emit(ItemAlreadyDeclared(ident.0, ident.span()));
                             return false;
                         }
-                        if vis.is_public() {
-                            types.insert(ident.0, ty);
-                        }
+                        types.insert(ident.0, TypeDef::new(scope.source, *vis, ty));
                         true
                     } else {
-                        self.emit(UnknownPrimitive(*ident));
+                        self.emit(UnknownNativeType(*ident));
                         false
                     }
                 }
@@ -1002,7 +1036,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                     .map(|(_, ty)| self.sink.emit_or(LanternType::resolve(ty, scope, &self.tcx), self.tcx.error()))
                     .unwrap_or(self.tcx.none());
 
-                let fun = LanternFunction::new(self.globals.funs.len(), args, ret, &self.tcx);
+                let fun = LanternFunction::new(scope.source, item_fun.vis, self.globals.funs.len(), args, ret, &self.tcx);
                 match &sig.name.base {
                     Some(ty) => {
                         match LanternType::resolve(ty, scope, &self.tcx) {
@@ -1011,9 +1045,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                                     self.emit(FunAlreadyDeclared(sig.name.clone()));
                                     return None;
                                 }
-                                if item_fun.vis.is_public() {
-                                    associated.entry(ty).or_default().insert(sig.name.ident.0, fun.clone());
-                                }
+                                associated.entry(ty).or_default().insert(sig.name.ident.0, fun.clone());
                             }
                             Err(err) => {
                                 self.sink.emit(err);
@@ -1026,9 +1058,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                             self.emit(FunAlreadyDeclared(sig.name.clone()));
                             return None;
                         }
-                        if item_fun.vis.is_public() {
-                            fun_exports.insert(sig.name.ident.0, fun.clone());
-                        }
+                        fun_exports.insert(sig.name.ident.0, fun.clone());
                         if scope.is_root() && self.symbol_table.resolve(sig.name.ident.0) == ENTRYPOINT_NAME {
                             match &mut self.globals.entrypoint {
                                 Some(_) => self.emit(EntrypointAlreadyDefined(sig.name.span())),
@@ -1082,7 +1112,7 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                 let args = args.iter().zip(arg_types.iter())
                     .map(|(arg, ty)| (arg.ident.0, *ty))
                     .collect();
-                let fun = LanternFunction::new(self.globals.funs.len(), args, ret_ty, &self.tcx);
+                let fun = LanternFunction::new(scope.source, vis, self.globals.funs.len(), args, ret_ty, &self.tcx);
 
                 let native = match NativeFun::from_def(base, self.symbol_table.resolve(fun_name), &arg_types, ret_ty, &self.tcx) {
                     Ok(native) => Some(native),
@@ -1104,21 +1134,17 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
                 match base {
                     Some(base) => {
                         if scope.insert_associated(base, fun_name, fun.clone()).is_none() {
-                            self.emit(NativeAlreadyDeclared(name.clone()));
+                            self.emit(FunAlreadyDeclared(name.clone()));
                             return None;
                         }
-                        if vis.is_public() {
-                            associated.entry(base).or_default().insert(fun_name, fun);
-                        }
+                        associated.entry(base).or_default().insert(fun_name, fun);
                     }
                     None => {
                         if scope.insert_function(fun_name, fun.clone()).is_none() {
-                            self.emit(NativeAlreadyDeclared(name.clone()));
+                            self.emit(FunAlreadyDeclared(name.clone()));
                             return None;
                         }
-                        if vis.is_public() {
-                            fun_exports.insert(fun_name, fun);
-                        }
+                        fun_exports.insert(fun_name, fun);
                     }
                 }
                 let name = name.display(self.symbol_table);
@@ -1259,6 +1285,10 @@ impl<'a, 's, 't> Lighter<'a, 's, 't> {
             PExpr::Identifier(ident) if let Some(item) = scope.item(ident.0) && scope.variable(ident.0).is_none() => Some(item),
             _ => None,
         }
+    }
+
+    fn can_import(&self, vis: Visibility, importer: FileId, importee: FileId) -> bool {
+        vis.is_public() || self.source_map.is_parent(importee, importer)
     }
 
     fn emit(&mut self, diag: impl DiagnosticError) {

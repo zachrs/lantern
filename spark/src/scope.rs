@@ -2,7 +2,7 @@ use std::{cell::OnceCell, collections::HashMap, rc::Rc};
 
 use diagnostic::{FileId, Span, symbol::Symbol};
 
-use crate::{SparkFunction, def::{LanternFunction, LanternStructData, LanternVariable}, module::{FunctionExports, TypeExports}, ty::{TypeContext, TypeId}};
+use crate::{SparkFunction, def::{LanternFunction, LanternStructData, LanternVariable}, ty::{TypeContext, TypeId}};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope<'a, 't> {
@@ -84,37 +84,6 @@ impl<'a, 't> Scope<'a, 't> {
         } else {
             PassBehavior::Converges
         }
-    }
-
-    pub fn import_all_types(&mut self, types: &TypeExports<'t>) -> Vec<Symbol> {
-        let mut duplicates = Vec::new();
-        for (name, type_id) in &types.types {
-            if self.insert_item(*name, *type_id).is_none() {
-                duplicates.push(*name);
-            }
-        }
-        duplicates
-    }
-
-    pub fn import_all_funs(&mut self, funs: &FunctionExports<'t>) -> Vec<Symbol> {
-        let mut duplicates = Vec::new();
-        for (name, fun) in &funs.funs {
-            if self.insert_function(*name, fun.clone()).is_none() {
-                duplicates.push(*name);
-            }
-        }
-        for (base, associated) in &funs.associated {
-            let associated_funs = self.associated.entry(*base).or_default();
-            for (name, fun) in associated {
-                if associated_funs.contains_key(name) {
-                    // TODO: have name include base type as well
-                    duplicates.push(*name);
-                } else {
-                    associated_funs.insert(*name, fun.clone());
-                }
-            }
-        }
-        duplicates
     }
 
     pub fn item(&self, name: Symbol) -> Option<TypeId<'t>> {
