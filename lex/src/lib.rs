@@ -471,14 +471,34 @@ impl<'a, 's> Lexer<'a, 's> {
         }
     }
 
-    pub fn next_int(&mut self, mut num: i64) -> (i64, i32) {
+    pub fn next_int(&mut self, mut num: i64) -> Option<(i64, i32)> {
         let mut digits = 1;
+        let mut overflowed = false;
         while let Some(next) = self.peek_char() && let Some(digit) = next.to_digit(10) {
-            num = num * 10 + digit as i64;
+            num = num.checked_mul(10).and_then(|num| num.checked_add(digit as i64))
+                .unwrap_or_else(|| {
+                    overflowed = true;
+                    num
+                });
             digits += 1;
             self.next_char();
         }
-        (num, digits)
+        if overflowed {
+            None
+        } else {
+            Some((num, digits))
+        }
+    }
+
+    pub fn next_decimal(&mut self, start: u32) -> f64 {
+        let mut decimal = start as f64 / 10.0;
+        let mut places = 2;
+        while let Some(next) = self.peek_char() && let Some(digit) = next.to_digit(10) {
+            decimal += digit as f64 / 10f64.powi(places);
+            places += 1;
+            self.next_char();
+        }
+        decimal
     }
 
     pub fn next_token(&mut self) -> Result<Token, Diagnostic> {
@@ -627,12 +647,12 @@ impl<'a, 's> Lexer<'a, 's> {
             }
 
             next if let Some(num) = next.to_digit(10) => {
-                let (num, _) = self.next_int(num as i64);
+                let (num, _) = self.next_int(num as i64).ok_or(error!(self.span_from(start) => "integer out of bounds"))?;
                 if self.peek_is('.') && let Some(decimal) = self.peek2_char().and_then(|char| char.to_digit(10)) {
                     self.next_char(); // .
                     self.next_char(); // [0-9]
-                    let (decimal, places) = self.next_int(decimal as i64);
-                    Ok(Token::Literal(Literal::Float(num as f64 + decimal as f64 / 10f64.powi(places), self.span_from(start))))
+                    let decimal = self.next_decimal(decimal);
+                    Ok(Token::Literal(Literal::Float(num as f64 + decimal, self.span_from(start))))
                 } else {
                     Ok(Token::Literal(Literal::Integer(num, self.span_from(start))))
                 }
