@@ -52,12 +52,12 @@ fn main() -> ExitCode {
     };
 
     if print_ast {
-        println!("{lantern_file:#?}");
+        eprintln!("{lantern_file:#?}");
     }
 
     let type_arena = Arena::new(64);
     let (spark, sink) = spark::lower(lantern_file, &type_arena, &mut symbol_table, &mut source_map);
-    let errors = sink.display_errors(&source_map);
+    let errors = sink.display_errors(&symbol_table, &source_map);
     if !errors.is_empty() {
         eprintln!("{}", errors);
     }
@@ -67,33 +67,33 @@ fn main() -> ExitCode {
     let program = Program::new(spark);
     if print_codegen {
         program.funs().iter().enumerate().for_each(|(i, fun)| {
-            println!("Generated {i} ({} in {}):", fun.name, fun.module.to_string_lossy());
+            eprintln!("Generated {i} ({} in {}):", fun.name, fun.module.to_string_lossy());
             match &fun.kind {
                 FunctionKind::Instructions(instructions, locals) => {
-                    println!("{locals} local(s)");
+                    eprintln!("{locals} local(s)");
                     let mut line_iter = fun.line_table.iter().copied();
                     let mut next = line_iter.next();
                     for (i, inst) in instructions.iter().enumerate() {
                         if let Some(map) = next && i == map.ip {
-                            print!("{:<5}", map.line);
+                            eprint!("{:<5}", map.line);
                             next = line_iter.next();
                         } else {
-                            print!("     ");
+                            eprint!("     ");
                         }
-                        println!("{inst}");
+                        eprintln!("{inst}");
                     }
                 }
-                FunctionKind::Native(native) => println!("<native function {native:?}>"),
+                FunctionKind::Native(native) => eprintln!("<native function {native:?}>"),
             }
         });
     }
 
-    println!("finished compiling in {:?}", Instant::now().duration_since(before_compile));
+    eprintln!("finished compiling in {:?}", Instant::now().duration_since(before_compile));
 
     if no_run { return ExitCode::SUCCESS; }
 
     let mut vm = VM::new();
-    println!("running {file_name}");
+    eprintln!("running {file_name}");
     match vm.exec(&program) {
         Ok(_) => ExitCode::SUCCESS,
         Err(err) => {
