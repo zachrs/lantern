@@ -321,7 +321,12 @@ impl FlameGen {
     fn write_place(&mut self, place: Place, span: Span) {
         match place {
             Place::Local(id) => inst!(with self => span; STORE_LOCAL id),
-            Place::Field(ty) => inst!(with self => span; WRITE ty.size()),
+            Place::Field(ty) => inst! { with self => span;
+                // writing leaves the object address on the stack
+                [WRITE ty.size()]
+                [POP]
+                [PUSHNULL]
+            },
             Place::Index => inst!(with self => span; WRITE_INDEX),
         }
     }

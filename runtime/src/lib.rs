@@ -344,8 +344,9 @@ impl VM {
             },
             Instruction::LoadLocal(index) => stack.push_slot(stack[bottom + index])?,
             Instruction::StoreLocal(index) => {
-                // don't pop since assignment is an expression, value will be popped
-                stack[bottom + index] = stack.peek()?;
+                stack[bottom + index] = stack.pop()?;
+                // push null to match spark type-checker
+                stack.push_ref(ptr::null_mut())?;
             },
             Instruction::LoadGlobal(index) => stack.push_ref(program.globals[index])?,
             Instruction::Return => {
