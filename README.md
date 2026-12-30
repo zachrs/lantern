@@ -15,7 +15,7 @@ First, install `git` and `cargo` if you haven't already.
 Then, execute the following in your terminal:
 
 ```sh
-git clone https://github.com/DatAsianBoi123/lantern.git
+git clone https://github.com/zachrs/lantern.git
 cd lantern
 cargo install --path cli/
 ```
@@ -37,7 +37,7 @@ Options:
   -V, --version        Print version
 ```
 
-A tree-sitter parser can be found [here](https://github.com/DatAsianBoi123/tree-sitter-lantern).
+A tree-sitter parser can be found [here](https://github.com/zachrs/tree-sitter-lantern).
 
 A basic syntax file for `neovim` can be found at `syntax/la.vim`, although no guarantees are made for its accuracy.
 Prefer using the tree-sitter parser and highlights query.
@@ -46,7 +46,7 @@ An LSP server is coming soon(tm).
 
 For examples on basic syntax, please check out the files in the `scripts` directory.
 
-For more details on the language, check out the [wiki](https://github.com/DatAsianBoi123/lantern/wiki/).
+For more details on the language, check out the [wiki](https://github.com/zachrs/lantern/wiki/).
 
 ## Architecture Details
 
